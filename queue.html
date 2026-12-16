@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>即時排隊叫號查詢</title>
+  <meta name="description" content="即時查看目前叫號進度及查詢你的排隊票號狀態。" />
+  <style>
+    :root {
+      --bg:#FAF8F5; --surface:#FFFFFF; --subtle:#F3EFE9; --border:#E5DEC9; --border-s:#D5CBBF;
+      --ink:#1C1917; --muted:#6B635B; --soft:#968D84;
+      --primary:#D93848; --primary-h:#BE2B3A; --primary-s:#FDF0F1; --primary-b:#F5C2C7;
+      --ok:#15803D; --ok-s:#ECFDF3; --ok-b:#86EFAC;
+      --amber:#B45309; --amber-s:#FEF7EC; --amber-b:#FCD34D;
+      --info:#1D4ED8; --info-s:#EFF6FF; --info-b:#93C5FD;
+      --font:-apple-system,BlinkMacSystemFont,'PingFang HK','Noto Sans TC','Microsoft JhengHei',sans-serif;
+    }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    html,body {
+      margin:0; padding:0; background:var(--bg); color:var(--ink); font-family:var(--font);
+      line-height:1.45; min-height:100vh; touch-action:pan-x pan-y; -ms-touch-action:pan-x pan-y;
+      -webkit-text-size-adjust:100%; overscroll-behavior:none; user-select:none;
+    }
+    input { user-select:text; font-size:16px; }
+    button { touch-action:manipulation; }
+    .num { font-variant-numeric:tabular-nums; letter-spacing:-0.01em; }
+    .wrap { max-width:540px; margin:0 auto; padding:18px 16px 44px; display:flex; flex-direction:column; gap:14px; }
+
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .brand { display:flex; align-items:center; gap:10px; min-width:0; }
+    .brand-mark {
+      min-width:42px; height:42px; padding:0 10px; border-radius:12px; background:var(--primary); color:#fff;
+      font-weight:800; font-size:15px; display:inline-flex; align-items:center; justify-content:center;
+      box-shadow:0 4px 12px rgba(217,56,72,.26); flex-shrink:0; white-space:nowrap;
+    }
+    .brand-text h1 { margin:0; font-size:18px; font-weight:800; line-height:1.2; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .brand-sub { font-size:12px; color:var(--muted); margin-top:2px; }
+    .btn-refresh {
+      appearance:none; border:1px solid var(--border-s); background:#fff; color:var(--ink);
+      border-radius:10px; padding:8px 12px; font-family:inherit; font-size:12.5px; font-weight:700; cursor:pointer; flex-shrink:0;
+    }
+    .btn-refresh:active { transform:scale(.96); }
+
+    .calling-hero {
+      background:var(--ink); color:#fff; border-radius:22px; padding:22px 20px;
+      box-shadow:0 10px 28px rgba(28,25,23,.12); text-align:center; position:relative; overflow:hidden;
+    }
+    .calling-label {
+      display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:700;
+      color:#E7E5E4; background:rgba(255,255,255,.1); padding:4px 12px; border-radius:999px;
+    }
+    .live-dot { width:8px; height:8px; border-radius:50%; background:#4ADE80; box-shadow:0 0 8px #4ADE80; }
+    .calling-numbers {
+      margin:14px 0 10px; display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; min-height:62px;
+    }
+    .call-num-pill {
+      font-size:48px; font-weight:900; letter-spacing:.03em; line-height:1.05; color:#4ADE80;
+    }
+    .call-empty { font-size:22px; font-weight:700; color:#A8A29E; }
+    .calling-meta {
+      display:flex; align-items:center; justify-content:center; gap:16px; font-size:12.5px; color:#D6D3D1;
+      border-top:1px solid rgba(255,255,255,.12); padding-top:12px; margin-top:6px;
+    }
+
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:18px; padding:18px; box-shadow:0 1px 3px rgba(28,25,23,.05); }
+    .card-title { margin:0 0 10px; font-size:14.5px; font-weight:800; display:flex; align-items:center; justify-content:space-between; }
+
+    .lookup-row { display:flex; gap:8px; }
+    .ticket-input {
+      flex:1; height:48px; padding:0 14px; border:2px solid var(--border-s); border-radius:12px;
+      background:var(--bg); color:var(--ink); font-family:var(--font); font-size:18px; font-weight:800;
+      text-transform:uppercase; outline:none; min-width:0;
+    }
+    .ticket-input:focus { border-color:var(--primary); background:#fff; }
+    .btn-primary {
+      appearance:none; border:none; background:var(--primary); color:#fff; height:48px; padding:0 18px;
+      border-radius:12px; font-family:inherit; font-size:14.5px; font-weight:800; cursor:pointer; white-space:nowrap;
+    }
+    .btn-primary:active { transform:scale(.97); }
+
+    .my-status { display:none; margin-top:12px; border-radius:14px; padding:14px 15px; border:1.5px solid var(--border); }
+    .my-status.show { display:block; }
+    .my-status.calling { background:var(--ok-s); border-color:var(--ok-b); color:var(--ok); }
+    .my-status.waiting { background:var(--info-s); border-color:var(--info-b); color:var(--info); }
+    .my-status.skipped { background:var(--amber-s); border-color:var(--amber-b); color:var(--amber); }
+    .my-status.done { background:var(--subtle); border-color:var(--border-s); color:var(--muted); }
+    .my-status-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+    .my-ticket-no { font-size:24px; font-weight:900; }
+    .my-badge { font-size:13px; font-weight:800; }
+    .my-desc { margin-top:4px; font-size:13.5px; font-weight:700; }
+
+    .chips { display:flex; flex-wrap:wrap; gap:8px; }
+    .q-chip {
+      padding:6px 12px; border-radius:10px; background:var(--bg); border:1px solid var(--border-s);
+      font-size:14px; font-weight:800; color:var(--ink);
+    }
+    .q-chip.skip { background:var(--amber-s); border-color:var(--amber-b); color:var(--amber); }
+    .empty-text { font-size:13px; color:var(--soft); }
+    .err-box {
+      display:none; padding:11px 14px; border-radius:12px; background:var(--primary-s);
+      border:1px solid var(--primary-b); color:var(--primary); font-size:13px; font-weight:700;
+    }
+    .err-box.show { display:block; }
+    .footer-note { text-align:center; font-size:11.5px; color:var(--soft); margin-top:4px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar" style="justify-content:flex-end;">
+      <button id="btnRefresh" class="btn-refresh" type="button">立即更新</button>
+    </header>
+
+    <div id="errBox" class="err-box"></div>
+
+    <section class="calling-hero" aria-live="polite">
+      <div class="calling-label"><span class="live-dot"></span><span>現在叫號 NOW CALLING</span></div>
+      <div id="callingNumbers" class="calling-numbers num">
+        <span class="call-empty">載入中...</span>
+      </div>
+      <div class="calling-meta num">
+        <span>等候人數：<strong id="waitingCount">0</strong> 組</span>
+        <span>最後更新：<span id="updateTime">--:--:--</span></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title"><span>查詢我的排隊票號</span></h2>
+      <form id="lookupForm" class="lookup-row" novalidate>
+        <input id="ticketInput" class="ticket-input num" type="text" autocomplete="off" placeholder="輸入票號（例如 A001）" />
+        <button class="btn-primary" type="submit">查詢</button>
+      </form>
+      <div id="myStatusBox" class="my-status">
+        <div class="my-status-head">
+          <span id="myTicketNo" class="my-ticket-no num">-</span>
+          <span id="myStatusBadge" class="my-badge">-</span>
+        </div>
+        <div id="myStatusDesc" class="my-desc">-</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">
+        <span>等候中號碼</span>
+        <span id="waitingSubCount" class="num" style="font-size:12px; color:var(--muted);">0 組</span>
+      </h2>
+      <div id="waitingChips" class="chips num">
+        <span class="empty-text">目前沒有等候中的票號</span>
+      </div>
+    </section>
+
+    <section id="skippedSection" class="card" style="display:none;">
+      <h2 class="card-title" style="color:var(--amber);"><span>已過號（請洽工作人員）</span></h2>
+      <div id="skippedChips" class="chips num"></div>
+    </section>
+
+    <div class="footer-note">此頁面僅供即時查閱排隊進度（需保持網絡連線）</div>
+  </main>
+
+  <script>
+    (function () {
+      // 若作為獨立 HTML 檔案開啟，可透過網址參數 ?api=https://script.google.com/.../exec 或修改下方預設網址連線
+      const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbzX57chKv6LumvvUSgrxhnASaN6i3KkIDhaHNHameEMmF8FAHYA4toCfreG1rJKvL-fOA/exec';
+      const STORAGE_TICKET_KEY = 'pos_v3_my_queue_ticket';
+
+      // 停用雙指及雙擊縮放（支援 iOS Safari / Android / Windows）
+      document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('gesturechange', function (e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+      document.addEventListener('wheel', function (e) { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+
+      const params = new URLSearchParams(window.location.search);
+      const apiUrl = (params.get('api') || DEFAULT_GAS_URL || '').trim();
+      const urlTicket = (params.get('ticket') || '').trim();
+
+      function isGasHosted() {
+        try { return typeof google !== 'undefined' && Boolean(google.script && google.script.run); }
+        catch (e) { return false; }
+      }
+
+      function safeGetTicket() {
+        if (urlTicket) return urlTicket;
+        try { return window.localStorage.getItem(STORAGE_TICKET_KEY) || ''; } catch (e) { return ''; }
+      }
+
+      function safeSaveTicket(v) {
+        try {
+          if (v) window.localStorage.setItem(STORAGE_TICKET_KEY, v);
+          else window.localStorage.removeItem(STORAGE_TICKET_KEY);
+        } catch (e) {}
+      }
+
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      async function fetchPublicQueue(ticket) {
+        if (isGasHosted()) {
+          return new Promise(function (resolve, reject) {
+            google.script.run
+              .withSuccessHandler(resolve)
+              .withFailureHandler(function (err) { reject(new Error((err && err.message) || String(err))); })
+              .apiGetPublicQueue(ticket || '');
+          });
+        }
+        if (!apiUrl) {
+          throw new Error('尚未指定排隊伺服器連結（請由現場 QR Code 開啟或附上 ?api= 部署網址）');
+        }
+        const sep = apiUrl.indexOf('?') === -1 ? '?' : '&';
+        const res = await fetch(apiUrl + sep + 'action=queue_public&ticket=' + encodeURIComponent(ticket || '') + '&_t=' + Date.now(), { redirect: 'follow' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }
+
+      const $ = function (id) { return document.getElementById(id); };
+      let currentData = null;
+
+      function renderBoard(data) {
+        currentData = data;
+        document.title = '排隊叫號查詢';
+
+        const calling = Array.isArray(data.nowCalling) ? data.nowCalling : [];
+        if (calling.length === 0) {
+          $('callingNumbers').innerHTML = '<span class="call-empty">暫無叫號</span>';
+        } else {
+          $('callingNumbers').innerHTML = calling.map(function (no) {
+            return '<span class="call-num-pill">' + esc(no) + '</span>';
+          }).join('');
+        }
+
+        const waiting = Array.isArray(data.waiting) ? data.waiting : [];
+        $('waitingCount').textContent = String(waiting.length);
+        $('waitingSubCount').textContent = waiting.length + ' 組';
+        $('waitingChips').innerHTML = waiting.length === 0
+          ? '<span class="empty-text">目前沒有等候中的票號</span>'
+          : waiting.map(function (no) { return '<span class="q-chip">' + esc(no) + '</span>'; }).join('');
+
+        const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+        if (skipped.length > 0) {
+          $('skippedSection').style.display = 'block';
+          $('skippedChips').innerHTML = skipped.map(function (no) { return '<span class="q-chip skip">' + esc(no) + '</span>'; }).join('');
+        } else {
+          $('skippedSection').style.display = 'none';
+        }
+
+        const tStr = String(data.serverTime || '').split(' ')[1] || new Date().toTimeString().slice(0, 8);
+        $('updateTime').textContent = tStr;
+
+        renderMyTicket();
+      }
+
+      function renderMyTicket() {
+        const box = $('myStatusBox');
+        const q = $('ticketInput').value.trim().toUpperCase();
+        if (!q || !currentData) {
+          box.classList.remove('show');
+          return;
+        }
+        const tickets = Array.isArray(currentData.tickets) ? currentData.tickets : [];
+        let found = null;
+        for (let i = 0; i < tickets.length; i++) {
+          const tNo = String(tickets[i].ticketNo || '').toUpperCase();
+          const numPart = tNo.replace(/^[A-Z]+/, '');
+          if (tNo === q || (numPart && !isNaN(Number(q)) && Number(numPart) === Number(q))) {
+            found = tickets[i];
+            break;
+          }
+        }
+
+        box.className = 'my-status show';
+        if (!found) {
+          box.classList.add('done');
+          $('myTicketNo').textContent = q;
+          $('myStatusBadge').textContent = '查無此號';
+          $('myStatusDesc').textContent = '目前找不到此排隊票號，請確認輸入號碼是否正確。';
+          return;
+        }
+
+        $('myTicketNo').textContent = found.ticketNo;
+        $('myStatusBadge').textContent = found.status;
+        if (found.status === '叫號中') {
+          box.classList.add('calling');
+          $('myStatusDesc').textContent = '🔔 輪到你了！請立即持票前往櫃檯。';
+        } else if (found.status === '等候中') {
+          box.classList.add('waiting');
+          $('myStatusDesc').textContent = found.aheadCount === 0
+            ? '你是下一位！請在櫃檯附近準備。'
+            : ('前面還有 ' + found.aheadCount + ' 組等候中，請留意叫號更新。');
+        } else if (found.status === '已過號') {
+          box.classList.add('skipped');
+          $('myStatusDesc').textContent = '此號碼已過號，請向現場工作人員查詢安排。';
+        } else {
+          box.classList.add('done');
+          $('myStatusDesc').textContent = '此票號已完成服務，感謝光臨！';
+        }
+      }
+
+      async function refresh(manual) {
+        const btn = $('btnRefresh');
+        if (manual) btn.textContent = '更新中...';
+        try {
+          if (!navigator.onLine) throw new Error('目前處於離線狀態，排隊查詢需連接網絡');
+          const q = $('ticketInput').value.trim();
+          const res = await fetchPublicQueue(q);
+          if (!res || !res.ok) throw new Error((res && res.error) || '讀取叫號失敗');
+          $('errBox').classList.remove('show');
+          renderBoard(res);
+        } catch (err) {
+          $('errBox').textContent = '⚠️ ' + err.message;
+          $('errBox').classList.add('show');
+        } finally {
+          if (manual) btn.textContent = '立即更新';
+        }
+      }
+
+      const initTicket = safeGetTicket();
+      if (initTicket) $('ticketInput').value = initTicket;
+
+      $('lookupForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const q = $('ticketInput').value.trim().toUpperCase();
+        $('ticketInput').value = q;
+        safeSaveTicket(q);
+        if (currentData) renderMyTicket();
+        refresh(true);
+      });
+
+      $('btnRefresh').addEventListener('click', function () { refresh(true); });
+      setInterval(function () { refresh(false); }, 8000);
+      refresh(false);
+    })();
+  </script>
+</body>
+</html>
