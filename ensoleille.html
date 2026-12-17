@@ -642,6 +642,7 @@
           <div class="field"><label>POS 名稱（可自由改名，例如店舖或活動名稱）</label><input id="setPosName" class="text-input" type="text" required /></div>
           <div class="field"><label>副標題</label><input id="setPosSub" class="text-input" type="text" /></div>
           <div class="field"><label>貨幣符號</label><input id="setCurrency" class="text-input" type="text" placeholder="HK$" /></div>
+          <div class="field"><label>單號前綴（如 POS-0001 字首）</label><input id="setOrderPrefix" class="text-input" type="text" maxlength="16" placeholder="POS" /></div>
           <div class="field"><label>排隊票號前綴</label><input id="setQueuePrefix" class="text-input" type="text" maxlength="3" placeholder="A" /></div>
           <div class="field">
             <label>會員功能預設狀態</label>
@@ -861,7 +862,7 @@
       function createDefaultState() {
         return {
           gasUrl: '', manualOffline: false, memberEnabled: null,
-          settings: { posName: '我的店舖', posSubtitle: '收銀及倉存管理系統', currency: 'HK$', memberDefaultOn: false, queuePrefix: 'A', autoSkipThreshold: 5 },
+          settings: { posName: '我的店舖', posSubtitle: '收銀及倉存管理系統', currency: 'HK$', memberDefaultOn: false, queuePrefix: 'A', autoSkipThreshold: 5, orderPrefix: 'POS' },
           items: [
             { id: 'P01', name: '精選商品 A', price: 100, totalStock: 50 },
             { id: 'P02', name: '精選商品 B', price: 150, totalStock: 40 },
@@ -879,7 +880,7 @@
           members: [], syncedOrders: [], pendingOrders: [], pendingVoids: [],
           pendingConfigDirty: { settings: false, payments: false, items: false, members: false },
           queue: { prefix: 'A', nowCalling: [], waiting: [], skipped: [], completedCount: 0, tickets: [] },
-          localOrderCounter: 0
+          localOrderCounter: 0, prefixCounters: {}
         };
       }
 
@@ -889,9 +890,33 @@
       function hasCloudEndpoint() { return isGasHosted() || Boolean(state.gasUrl && state.gasUrl.indexOf('https://') === 0); }
       function isEffectiveOffline() { return state.manualOffline || !navigator.onLine || !hasCloudEndpoint() || connMode === 'offline' || connMode === 'error'; }
       function curSym() { return (state.settings && state.settings.currency) ? state.settings.currency : 'HK$'; }
+      function cleanOrderPrefix(v) { const s = String(v == null ? '' : v).trim().replace(/-+$/, '').trim(); return s || 'POS'; }
+      function getOrderPrefix() { return cleanOrderPrefix(state.settings && state.settings.orderPrefix); }
       function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
       function formatNow() { const d = new Date(), p = function (n) { return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
       function makeUid() { return 'UID-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8).toUpperCase(); }
+
+      function allocateLocalOrderId() {
+        const pfx = getOrderPrefix(), pKey = pfx.toUpperCase();
+        if (!state.prefixCounters || typeof state.prefixCounters !== 'object') state.prefixCounters = {};
+        let maxSeq = Number(state.prefixCounters[pKey]) || 0;
+        const rows = getAllOrderRows(), taken = {};
+        for (let i = 0; i < rows.length; i++) {
+          const oid = String(rows[i].orderId || '').trim();
+          if (!oid) continue;
+          taken[oid.toUpperCase()] = true;
+          const m = oid.match(/^(.+)-(\d+)$/);
+          if (m && m[1].trim().toUpperCase() === pKey) {
+            const n = parseInt(m[2], 10);
+            if (!isNaN(n) && n > maxSeq) maxSeq = n;
+          }
+        }
+        let seq = maxSeq + 1, candidate = pfx + '-' + String(seq).padStart(4, '0');
+        while (taken[candidate.toUpperCase()]) { seq++; candidate = pfx + '-' + String(seq).padStart(4, '0'); }
+        state.prefixCounters[pKey] = seq;
+        state.localOrderCounter = seq;
+        return candidate;
+      }
 
       function getAllOrderRows() {
         const seenUids = {}, rows = [];
@@ -954,7 +979,7 @@
 
       function buildWorkbookSheets() {
         const s = state.settings;
-        const settingsRows = [['設定項目', '設定值', '說明'], ['POS名稱', s.posName || '我的店舖', '左上角品牌標誌及系統名稱'], ['POS副標題', s.posSubtitle || '', '標題下方副標題'], ['貨幣符號', s.currency || 'HK$', '顯示貨幣符號'], ['會員功能預設開啟', s.memberDefaultOn ? 'TRUE' : 'FALSE', 'TRUE 或 FALSE（平常關閉）'], ['排隊號碼前綴', s.queuePrefix || 'A', '排隊取票號碼前綴']];
+        const settingsRows = [['設定項目', '設定值', '說明'], ['POS名稱', s.posName || '我的店舖', '左上角品牌標誌及系統名稱'], ['POS副標題', s.posSubtitle || '', '標題下方副標題'], ['貨幣符號', s.currency || 'HK$', '顯示貨幣符號'], ['會員功能預設開啟', s.memberDefaultOn ? 'TRUE' : 'FALSE', 'TRUE 或 FALSE（平常關閉）'], ['排隊號碼前綴', s.queuePrefix || 'A', '排隊取票號碼前綴'], ['自動過號門檻', String(s.autoSkipThreshold != null ? s.autoSkipThreshold : 5), '超過多少個號碼未到自動標記已過號'], ['單號前綴', getOrderPrefix(), '銷售單號前綴（例如 POS-0001）']];
         const itemRows = [['物品編號', '物品名稱', '單價', '總倉存']];
         for (let i = 0; i < state.items.length; i++) {
           const it = state.items[i], hasLim = !(it.totalStock === null || it.totalStock === undefined || it.totalStock === '');
@@ -1097,29 +1122,30 @@
         const autoAddedMember = memberInfo ? ensureMemberExistsLocal(memberInfo) : null;
         if (autoAddedMember) renderMemberDatalist();
 
-        state.localOrderCounter = (Number(state.localOrderCounter) || 0) + 1;
-        const orderObj = { uid: makeUid(), orderId: 'OFF-' + String(state.localOrderCounter).padStart(4, '0'), time: formatNow(), items: cartItems, paymentMethod: payObj.name, paid: paid, memberInfo: memberInfo, remark: remark, callNextQueue: wantQueue, autoSkipThreshold: (state.settings && state.settings.autoSkipThreshold !== undefined) ? Number(state.settings.autoSkipThreshold) : 5 };
+        const orderObj = { uid: makeUid(), orderId: '', orderPrefix: getOrderPrefix(), isOffline: false, time: formatNow(), items: cartItems, paymentMethod: payObj.name, paid: paid, memberInfo: memberInfo, remark: remark, callNextQueue: wantQueue, autoSkipThreshold: (state.settings && state.settings.autoSkipThreshold !== undefined) ? Number(state.settings.autoSkipThreshold) : 5 };
         isSubmitting = true; $('btnSubmit').textContent = '處理中...'; renderTotals();
         let finalOrder = null, syncedOnline = false;
         try {
           if (!isEffectiveOffline()) {
             try {
               const syncPayload = { orders: [orderObj], enforceOnlineStock: true };
+              if (state.pendingConfigDirty.settings) syncPayload.settingsUpdate = state.settings;
               if (autoAddedMember) syncPayload.membersUpsert = [autoAddedMember];
               const res = await CloudApi.syncBatch(syncPayload);
               if (!res || !res.ok) throw new Error((res && res.error) || '雲端寫入失敗');
+              if (syncPayload.settingsUpdate) state.pendingConfigDirty.settings = false;
               if (autoAddedMember) state.pendingConfigDirty.members = false;
               connMode = 'live'; applyCloudSnapshot(res);
-              finalOrder = res.lastOrderResult || { orderId: orderObj.orderId, time: orderObj.time, orderTotal: total, paid: paid, change: Math.max(0, paid - total), paymentMethod: payObj.name, memberInfo: memberInfo, remark: remark, queueNo: '' };
+              finalOrder = res.lastOrderResult || { orderId: allocateLocalOrderId(), time: orderObj.time, orderTotal: total, paid: paid, change: Math.max(0, paid - total), paymentMethod: payObj.name, memberInfo: memberInfo, remark: remark, queueNo: '' };
               syncedOnline = true;
             } catch (cloudErr) {
               if (String(cloudErr.message || '').indexOf('倉存不足') !== -1) { showToast('⚠️ ' + cloudErr.message); await pullFromCloud(false); return; }
-              connMode = 'error'; state.pendingOrders.push(orderObj);
+              connMode = 'error'; orderObj.orderId = allocateLocalOrderId(); orderObj.isOffline = true; state.pendingOrders.push(orderObj);
               finalOrder = { orderId: orderObj.orderId, time: orderObj.time, orderTotal: total, paid: paid, change: Math.max(0, paid - total), paymentMethod: payObj.name, memberInfo: memberInfo, remark: remark, queueNo: '' };
               showToast('🟠 網絡異常，訂單已自動安全儲存於本機待同步佇列');
             }
           } else {
-            state.pendingOrders.push(orderObj);
+            orderObj.orderId = allocateLocalOrderId(); orderObj.isOffline = true; state.pendingOrders.push(orderObj);
             finalOrder = { orderId: orderObj.orderId, time: orderObj.time, orderTotal: total, paid: paid, change: Math.max(0, paid - total), paymentMethod: payObj.name, memberInfo: memberInfo, remark: remark, queueNo: '' };
           }
           await persistState(); updateStatusUI(); renderItemsGrid(); renderMemberDatalist();
@@ -1260,7 +1286,7 @@
       function renderSyncAndSettingsModal() {
         $('gasUrlConfigRow').style.display = isGasHosted() ? 'none' : 'flex';
         $('gasUrlInput').value = state.gasUrl || ''; $('setPosName').value = state.settings.posName || '我的店舖'; $('setPosSub').value = state.settings.posSubtitle || '';
-        $('setCurrency').value = state.settings.currency || 'HK$'; $('setQueuePrefix').value = state.settings.queuePrefix || 'A'; $('setMemberDefault').value = state.settings.memberDefaultOn ? 'true' : 'false';
+        $('setCurrency').value = state.settings.currency || 'HK$'; $('setOrderPrefix').value = getOrderPrefix(); $('setQueuePrefix').value = state.settings.queuePrefix || 'A'; $('setMemberDefault').value = state.settings.memberDefaultOn ? 'true' : 'false';
         if (window.showSaveFilePicker) $('btnBindLocalXlsx').style.display = 'inline-flex';
         const pc = countPendingChanges(); $('clearPendingWarn').textContent = pc > 0 ? ('⚠️ 目前尚有 ' + pc + ' 項未同步到 Google Sheet 的紀錄，清除後將永久遺失！建議先同步或匯出 .xlsx。') : '';
         $('clearConfirmInput').value = ''; $('btnClearAllData').disabled = true;
@@ -1277,7 +1303,7 @@
           if (wb['系統設定'] && wb['系統設定'].length >= 2) {
             wb['系統設定'].slice(1).forEach(function (r) {
               const k = String(r[0] || '').trim(), v = String(r[1] == null ? '' : r[1]).trim();
-              if (k === 'POS名稱' && v) state.settings.posName = v; else if (k === 'POS副標題') state.settings.posSubtitle = v; else if (k === '貨幣符號' && v) state.settings.currency = v; else if (k === '會員功能預設開啟') state.settings.memberDefaultOn = (v.toUpperCase() === 'TRUE' || v === '1'); else if (k === '排隊號碼前綴' && v) state.settings.queuePrefix = v.toUpperCase();
+              if (k === 'POS名稱' && v) state.settings.posName = v; else if (k === 'POS副標題') state.settings.posSubtitle = v; else if (k === '貨幣符號' && v) state.settings.currency = v; else if (k === '會員功能預設開啟') state.settings.memberDefaultOn = (v.toUpperCase() === 'TRUE' || v === '1'); else if (k === '排隊號碼前綴' && v) state.settings.queuePrefix = v.toUpperCase(); else if (k === '自動過號門檻' && v !== '') state.settings.autoSkipThreshold = Math.max(0, parseInt(v, 10) || 0); else if (k === '單號前綴' && v) state.settings.orderPrefix = cleanOrderPrefix(v);
             });
             state.pendingConfigDirty.settings = true;
           }
@@ -1582,9 +1608,10 @@
         $('settingsForm').addEventListener('submit', async function (e) {
           e.preventDefault();
           state.settings.posName = $('setPosName').value.trim() || 'POS'; state.settings.posSubtitle = $('setPosSub').value.trim(); state.settings.currency = $('setCurrency').value.trim() || 'HK$';
+          state.settings.orderPrefix = cleanOrderPrefix($('setOrderPrefix').value); $('setOrderPrefix').value = state.settings.orderPrefix;
           state.settings.queuePrefix = ($('setQueuePrefix').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')) || 'A'; state.settings.memberDefaultOn = $('setMemberDefault').value === 'true';
           state.pendingConfigDirty.settings = true; await persistState(); refreshAllUI(); if (!isEffectiveOffline()) pushPendingToCloud(false);
-          showToast('✅ 已更新系統設定（POS 名稱：' + state.settings.posName + '）');
+          showToast('✅ 已更新系統設定（POS 名稱：' + state.settings.posName + '｜單號前綴：' + state.settings.orderPrefix + '）');
         });
 
         $('addPayForm').addEventListener('submit', async function (e) {
