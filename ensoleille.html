@@ -81,8 +81,8 @@
     .btn-sm { padding:5px 9px; font-size:12px; border-radius:8px; }
 
     .layout {
-      max-width:1380px; margin:0 auto; padding:16px 18px 36px; display:grid;
-      grid-template-columns:minmax(0,1fr) 425px; gap:16px; align-items:start;
+      max-width:min(96vw,1780px); margin:0 auto; padding:16px 18px 36px; display:grid;
+      grid-template-columns:minmax(0,1fr) minmax(400px,460px); gap:16px; align-items:start;
     }
     .panel { background:var(--surface); border:1px solid var(--border); border-radius:18px; box-shadow:0 1px 2px rgba(28,25,23,.05); }
 
@@ -187,12 +187,12 @@
     .submit-btn { width:100%; height:52px; font-size:16px; font-weight:800; border-radius:13px; box-shadow:0 5px 14px rgba(217,56,72,.22); }
     .submit-hint { text-align:center; font-size:12px; color:var(--muted); min-height:17px; }
 
-    .modal-backdrop { position:fixed; inset:0; z-index:60; background:rgba(28,25,23,.55); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; padding:14px; }
+    .modal-backdrop { position:fixed; inset:0; z-index:60; background:rgba(28,25,23,.55); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; padding:12px; }
     .modal-backdrop.open { display:flex; }
-    .modal { width:100%; max-width:540px; max-height:90vh; overflow-y:auto; background:#fff; border-radius:20px; box-shadow:0 18px 48px rgba(28,25,23,.18); padding:20px; }
-    .modal.wide { max-width:920px; }
+    .modal { width:94vw; max-width:780px; max-height:93vh; overflow-y:auto; background:#fff; border-radius:20px; box-shadow:0 18px 48px rgba(28,25,23,.18); padding:22px 24px; }
+    .modal.wide { width:95vw; max-width:1680px; }
     .modal-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; }
-    .modal-head h2 { margin:0; font-size:17.5px; font-weight:800; }
+    .modal-head h2 { margin:0; font-size:18px; font-weight:800; }
 
     .subbox { background:var(--bg); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:14px; }
     .subbox h3 { margin:0 0 10px; font-size:14px; font-weight:800; }
@@ -231,6 +231,20 @@
 
     .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--ink); color:#fff; padding:10px 18px; border-radius:999px; font-size:13px; font-weight:700; opacity:0; pointer-events:none; transition:opacity .2s,transform .2s; z-index:90; max-width:92vw; text-align:center; }
     .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+    @media (orientation:landscape) and (min-width:760px) {
+      .modal-backdrop { padding:14px 20px; }
+      .modal { width:min(84vw,1040px); max-width:84vw; max-height:94vh; padding:26px 32px; }
+      .modal.wide { width:94vw; max-width:1820px; min-height:84vh; max-height:94vh; padding:24px 30px; }
+      .modal-head h2 { font-size:20px; }
+      .modal table { font-size:14px; }
+      .modal th,.modal td { padding:11px 14px; }
+      .receipt-change-box { padding:22px; margin:16px 0; }
+      .receipt-change-box .label { font-size:14px; }
+      .receipt-change-box .big { font-size:42px; }
+      .kv-row { padding:12px 18px; font-size:15px; }
+      #receiptModal .submit-btn { height:56px; font-size:17px; }
+    }
 
     @media (max-width:980px) {
       .layout { grid-template-columns:1fr; padding:12px 12px 32px; }
@@ -1381,11 +1395,12 @@
           renderTotals();
         });
         $('btnSubmit').addEventListener('click', handleCheckout);
-        $('btnNextCustomer').addEventListener('click', function () {
+        function closeReceiptAndResetCart() {
           cart = {}; $('paidInput').value = ''; $('remarkInput').value = ''; $('issueQueueCheck').checked = false;
           $('memberInput').value = ''; $('selectedMemberPill').style.display = 'none'; lastReceipt = null; // 開關狀態保持不變，只清空會員名稱
           renderItemsGrid(); renderCart(); $('receiptModal').classList.remove('open');
-        });
+        }
+        $('btnNextCustomer').addEventListener('click', closeReceiptAndResetCart);
 
         $('btnStockModal').addEventListener('click', function () { renderStockModal(); $('stockModal').classList.add('open'); });
         $('btnStatsModal').addEventListener('click', function () { $('statsPayFilter').innerHTML = ''; renderStatsModal(); $('statsModal').classList.add('open'); });
@@ -1592,8 +1607,19 @@
           state.pendingConfigDirty.payments = true; await persistState(); renderPaymentTabs(); renderTotals(); renderSyncAndSettingsModal(); updateStatusUI(); if (!isEffectiveOffline()) pushPendingToCloud(false); showToast('已移除付款方式：' + removed.name);
         });
 
-        document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { $(b.dataset.close).classList.remove('open'); }); });
-        document.querySelectorAll('.modal-backdrop').forEach(function (bg) { bg.addEventListener('click', function (e) { if (e.target === bg) bg.classList.remove('open'); }); });
+        document.querySelectorAll('[data-close]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            if (b.dataset.close === 'receiptModal') closeReceiptAndResetCart();
+            else $(b.dataset.close).classList.remove('open');
+          });
+        });
+        document.querySelectorAll('.modal-backdrop').forEach(function (bg) {
+          bg.addEventListener('click', function (e) {
+            if (e.target !== bg) return;
+            if (bg.id === 'receiptModal') closeReceiptAndResetCart();
+            else bg.classList.remove('open');
+          });
+        });
 
         window.addEventListener('offline', function () { connMode = 'offline'; updateStatusUI(); renderTotals(); showToast('🟠 偵測到網絡中斷，已自動切換為本機離線模式'); });
         window.addEventListener('online', function () { if (!state.manualOffline && hasCloudEndpoint()) { if (countPendingChanges() > 0) { updateStatusUI(); pushPendingToCloud(false); } else pullFromCloud(false); } else updateStatusUI(); });
